@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商談メモ整理ツール</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1f2933;
+    --muted: #6b7280;
+    --border: #e2e5ea;
+    --primary: #2f5bea;
+    --action: #1f9d55;
+    --concern: #d97706;
+    --decider: #7c3aed;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  textarea {
+    width: 100%;
+    min-height: 200px;
+    padding: 12px;
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    resize: vertical;
+  }
+  textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
+  .buttons { display: flex; gap: 8px; margin: 12px 0 28px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    padding: 8px 18px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    cursor: pointer;
+  }
+  button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  button:hover { filter: brightness(0.95); }
+  .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; color: var(--accent); }
+  .card ul { margin: 0; padding-left: 1.2em; }
+  .card li { margin-bottom: 6px; }
+  .card .empty { color: var(--muted); font-size: 0.9rem; }
+  .card.action { --accent: var(--action); }
+  .card.concern { --accent: var(--concern); }
+  .card.decider { --accent: var(--decider); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip {
+    font-size: 0.85rem;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #f1ecfe;
+    color: var(--decider);
+  }
+  mark.due { background: #fff1c2; padding: 0 2px; border-radius: 3px; }
+  .note { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>商談メモ整理ツール</h1>
+  <p class="lead">商談のメモを貼り付けて「整理する」を押すと、次のアクション・懸念点・決裁者に分けて表示します。</p>
+
+  <label for="memo" class="lead">商談メモ</label>
+  <textarea id="memo" placeholder="例：12/20までに見積書を送付する。先方は予算面を懸念。最終決裁は田中本部長。"></textarea>
+
+  <div class="buttons">
+    <button class="primary" id="organize">整理する</button>
+    <button id="sample">サンプルを入れる</button>
+    <button id="clear">クリア</button>
+  </div>
+
+  <section class="results" id="results" hidden>
+    <div class="card action">
+      <h2>次のアクション</h2>
+      <div id="action-list"></div>
+    </div>
+    <div class="card concern">
+      <h2>懸念点</h2>
+      <div id="concern-list"></div>
+    </div>
+    <div class="card decider">
+      <h2>決裁者</h2>
+      <div id="decider-chips" class="chips"></div>
+      <div id="decider-list"></div>
+    </div>
+  </section>
+
+  <p class="note">メモの文をキーワードで振り分けています。入力内容はこのブラウザの中だけで処理され、外部には送信されません。</p>
+</main>
+
+<script>
+  const KEYWORDS = {
+    action: [
+      "次回", "までに", "送付", "送る", "提出", "提示", "共有", "調整", "予定", "連絡",
+      "打ち合わせ", "打合せ", "MTG", "ミーティング", "デモ", "見積", "提案", "フォロー",
+      "TODO", "ToDo", "宿題", "対応", "準備", "依頼", "アポ", "訪問", "トライアル", "検討してもらう",
+      "確認する", "確認します", "返答", "回答"
+    ],
+    concern: [
+      "懸念", "不安", "心配", "課題", "問題", "リスク", "難しい", "反対", "慎重", "気になる",
+      "ネック", "競合", "高い", "高額", "予算", "コスト", "費用", "情報漏", "障壁",
+      "ハードル", "不満", "疑問", "否定的", "厳しい", "未定", "わからない", "分からない"
+    ],
+    decider: [
+      "決裁", "決定権", "最終判断", "最終決定", "承認", "稟議", "キーマン", "判断する", "判断は",
+      "社長", "副社長", "取締役", "役員", "執行役員", "本部長", "事業部長", "部長", "CEO", "CTO", "CIO", "CFO", "COO"
+    ]
+  };
+
+  const TITLE_PATTERN = /([一-龯々ァ-ヶーA-Za-z]{1,6}?)\s?(副社長|社長|取締役|執行役員|役員|本部長|事業部長|部長|CEO|CTO|CIO|CFO|COO)/g;
+  const TITLE_THEN_NAME_PATTERN = /(副社長|社長|取締役|執行役員|役員|本部長|事業部長|部長|CEO|CTO|CIO|CFO|COO)の([一-龯々ァ-ヶー]{1,5}?)(さん|様|氏)/g;
+  const DUE_PATTERN = /(\d{1,2}\/\d{1,2}|\d{1,2}月\d{1,2}日|来週|今週|明日|明後日|今月中|来月|月末|[月火水木金土日]曜(日)?)/g;
+
+  function splitSentences(text) {
+    return text
+      .split(/[\n。！？!?]+/)
+      .map(s => s.replace(/^(?:\s*(?:[・\-*●○■□◆◇>]+|\d+[.)）]|[(（]\d+[)）]))+\s*/, "").trim())
+      .filter(s => s.length > 0);
+  }
+
+  function matches(sentence, words) {
+    return words.some(w => sentence.includes(w));
+  }
+
+  function extractDeciders(sentences) {
+    const found = new Set();
+    for (const s of sentences) {
+      for (const m of s.matchAll(TITLE_THEN_NAME_PATTERN)) {
+        found.add(m[2] + m[1]);
+      }
+      for (const m of s.matchAll(TITLE_PATTERN)) {
+        const name = m[1].replace(/^(先方|相手方|最終|決裁者)/, "");
+        found.add((name + m[2]).trim());
+      }
+    }
+    // A bare title like "CTO" is redundant once a named entry such as "鈴木CTO" exists.
+    return [...found].filter(n => ![...found].some(o => o !== n && o.endsWith(n)));
+  }
+
+  function organize(text) {
+    const sentences = splitSentences(text);
+    const deciderSentences = sentences.filter(s => matches(s, KEYWORDS.decider));
+    return {
+      action: sentences.filter(s => matches(s, KEYWORDS.action)),
+      concern: sentences.filter(s => matches(s, KEYWORDS.concern)),
+      decider: deciderSentences,
+      deciderNames: extractDeciders(deciderSentences)
+    };
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function renderList(el, items, emptyText, highlightDue) {
+    if (items.length === 0) {
+      el.innerHTML = `<p class="empty">${emptyText}</p>`;
+      return;
+    }
+    el.innerHTML = "<ul>" + items.map(s => {
+      let html = escapeHtml(s);
+      if (highlightDue) html = html.replace(DUE_PATTERN, '<mark class="due">$1</mark>');
+      return `<li>${html}</li>`;
+    }).join("") + "</ul>";
+  }
+
+  const memo = document.getElementById("memo");
+  const results = document.getElementById("results");
+
+  document.getElementById("organize").addEventListener("click", () => {
+    const text = memo.value.trim();
+    if (!text) {
+      memo.focus();
+      return;
+    }
+    const r = organize(text);
+    renderList(document.getElementById("action-list"), r.action, "見つかりませんでした。「までに」「送付」「次回」などを含む文が対象です。", true);
+    renderList(document.getElementById("concern-list"), r.concern, "見つかりませんでした。「懸念」「予算」「課題」などを含む文が対象です。", false);
+    renderList(document.getElementById("decider-list"), r.decider, "見つかりませんでした。「決裁」「部長」「承認」などを含む文が対象です。", false);
+    document.getElementById("decider-chips").innerHTML =
+      r.deciderNames.map(n => `<span class="chip">${escapeHtml(n)}</span>`).join("");
+    results.hidden = false;
+  });
+
+  document.getElementById("sample").addEventListener("click", () => {
+    memo.value = [
+      "株式会社サンプル商事 情報システム部との初回商談。",
+      "現場の山本課長は開発の自動化に前向き。",
+      "ただし、ソースコードが社外に送られることへのセキュリティ面の懸念が強い。",
+      "今期の予算はほぼ使い切っているため、来期予算での検討になりそう。",
+      "最終決裁は佐々木本部長。稟議には情報セキュリティ委員会の承認も必要。",
+      "12/20までにセキュリティ資料と概算見積を送付する。",
+      "来週、技術担当者向けのデモ日程を調整する。"
+    ].join("\n");
+  });
+
+  document.getElementById("clear").addEventListener("click", () => {
+    memo.value = "";
+    results.hidden = true;
+    memo.focus();
+  });
+</script>
+</body>
+</html>
