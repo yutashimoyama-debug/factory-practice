@@ -114,7 +114,7 @@
     <span class="copy-status" id="copy-status" role="status"></span>
   </div>
 
-  <p class="note">メモの文をキーワードで振り分けています。入力内容はこのブラウザの中だけで処理され、外部には送信されません。</p>
+  <p class="note">メモの文をキーワードで振り分けています。入力内容はこのブラウザの中だけで処理・保存され、外部には送信されません。「クリア」で保存した内容も消えます。</p>
 </main>
 
 <script>
@@ -224,11 +224,15 @@
     }
   }
 
+  const STORAGE_KEY = "sales-memo-draft";
   const memo = document.getElementById("memo");
   const results = document.getElementById("results");
   const copyBar = document.getElementById("copy-bar");
   const copyStatus = document.getElementById("copy-status");
   let lastResult = null;
+
+  memo.value = localStorage.getItem(STORAGE_KEY) ?? "";
+  memo.addEventListener("input", () => localStorage.setItem(STORAGE_KEY, memo.value));
 
   document.getElementById("organize").addEventListener("click", () => {
     const text = memo.value.trim();
@@ -265,10 +269,12 @@
       "12/20までにセキュリティ資料と概算見積を送付する。",
       "来週、技術担当者向けのデモ日程を調整する。"
     ].join("\n");
+    localStorage.setItem(STORAGE_KEY, memo.value);
   });
 
   document.getElementById("clear").addEventListener("click", () => {
     memo.value = "";
+    localStorage.removeItem(STORAGE_KEY);
     results.hidden = true;
     copyBar.hidden = true;
     lastResult = null;
