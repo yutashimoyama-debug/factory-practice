@@ -73,6 +73,9 @@
     color: var(--decider);
   }
   mark.due { background: #fff1c2; padding: 0 2px; border-radius: 3px; }
+  .copy-bar { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .copy-status { color: var(--action); font-size: 0.9rem; }
+  .copy-status.error { color: #dc2626; }
   .note { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
 </style>
 </head>
@@ -105,6 +108,11 @@
       <div id="decider-list"></div>
     </div>
   </section>
+
+  <div class="copy-bar" id="copy-bar" hidden>
+    <button id="copy">整理結果をコピー</button>
+    <span class="copy-status" id="copy-status" role="status"></span>
+  </div>
 
   <p class="note">メモの文をキーワードで振り分けています。入力内容はこのブラウザの中だけで処理され、外部には送信されません。</p>
 </main>
@@ -185,8 +193,42 @@
     }).join("") + "</ul>";
   }
 
+  function toPlainText(r) {
+    const section = (title, items) =>
+      `【${title}】\n` + (items.length ? items.map(s => `・${s}`).join("\n") : "（なし）");
+    const deciderItems = r.deciderNames.length
+      ? [`決裁者候補：${r.deciderNames.join("、")}`, ...r.decider]
+      : r.decider;
+    return [
+      section("次のアクション", r.action),
+      section("懸念点", r.concern),
+      section("決裁者", deciderItems)
+    ].join("\n\n");
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Clipboard API can be unavailable (older browsers, some file:// setups); fall back to execCommand.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    }
+  }
+
   const memo = document.getElementById("memo");
   const results = document.getElementById("results");
+  const copyBar = document.getElementById("copy-bar");
+  const copyStatus = document.getElementById("copy-status");
+  let lastResult = null;
 
   document.getElementById("organize").addEventListener("click", () => {
     const text = memo.value.trim();
@@ -200,7 +242,17 @@
     renderList(document.getElementById("decider-list"), r.decider, "見つかりませんでした。「決裁」「部長」「承認」などを含む文が対象です。", false);
     document.getElementById("decider-chips").innerHTML =
       r.deciderNames.map(n => `<span class="chip">${escapeHtml(n)}</span>`).join("");
+    lastResult = r;
     results.hidden = false;
+    copyBar.hidden = false;
+    copyStatus.textContent = "";
+  });
+
+  document.getElementById("copy").addEventListener("click", async () => {
+    if (!lastResult) return;
+    const ok = await copyText(toPlainText(lastResult));
+    copyStatus.classList.toggle("error", !ok);
+    copyStatus.textContent = ok ? "コピーしました" : "コピーできませんでした";
   });
 
   document.getElementById("sample").addEventListener("click", () => {
@@ -218,6 +270,8 @@
   document.getElementById("clear").addEventListener("click", () => {
     memo.value = "";
     results.hidden = true;
+    copyBar.hidden = true;
+    lastResult = null;
     memo.focus();
   });
 </script>
